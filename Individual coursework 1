@@ -1,0 +1,167 @@
+import base64
+import hashlib
+import tkinter as tk
+from tkinter import messagebox
+from Crypto.Cipher import AES
+from Crypto.Random import get_random_bytes
+
+
+class AESCipherApp:
+
+    def __init__(self, root):
+        self.root = root
+        self.root.title("AES Encryption & Decryption")
+        self.root.geometry("540x620")
+        self.root.resizable(False, False)
+
+        # 1. Secret Key Section
+        tk.Label(
+            root,
+            text="Secret Key (Minimum 16 characters / 128 bits):",
+            font=("Arial", 10, "bold"),
+        ).pack(pady=(15, 5))
+        self.key_entry = tk.Entry(root, width=60, show="*")
+        self.key_entry.pack(pady=5)
+
+        # 2. Plaintext Input Section
+        tk.Label(
+            root,
+            text="1. Plaintext Message (Input):",
+            font=("Arial", 10, "bold"),
+        ).pack(pady=(12, 5))
+        self.plaintext_box = tk.Text(root, height=5, width=60)
+        self.plaintext_box.pack(pady=5)
+
+        # Encrypt Button
+        tk.Button(
+            root,
+            text="Encrypt Plaintext ↓",
+            width=22,
+            bg="#4CAF50",
+            fg="white",
+            font=("Arial", 9, "bold"),
+            command=self.encrypt_message,
+        ).pack(pady=8)
+
+        # 3. Encrypted Ciphertext Section
+        tk.Label(
+            root,
+            text="2. Encrypted Ciphertext (Base64):",
+            font=("Arial", 10, "bold"),
+        ).pack(pady=(5, 5))
+        self.ciphertext_box = tk.Text(root, height=5, width=60)
+        self.ciphertext_box.pack(pady=5)
+
+        # Decrypt & Clear Buttons
+        btn_frame = tk.Frame(root)
+        btn_frame.pack(pady=8)
+        tk.Button(
+            btn_frame,
+            text="Decrypt Ciphertext ↓",
+            width=22,
+            bg="#2196F3",
+            fg="white",
+            font=("Arial", 9, "bold"),
+            command=self.decrypt_message,
+        ).pack(side=tk.LEFT, padx=8)
+        tk.Button(
+            btn_frame, text="Clear All", width=12, command=self.clear_fields
+        ).pack(side=tk.LEFT, padx=8)
+
+        # 4. Decrypted Original Message Section
+        tk.Label(
+            root,
+            text="3. Decrypted Original Message (Output):",
+            font=("Arial", 10, "bold"),
+        ).pack(pady=(5, 5))
+        self.decrypted_box = tk.Text(root, height=5, width=60, bg="#f4f4f4")
+        self.decrypted_box.pack(pady=5)
+
+    def derive_key(self, raw_key: str) -> bytes:
+        """Enforces the 128-bit minimum key length and derives a 256-bit AES key."""
+        key_bytes = raw_key.encode("utf-8")
+        if len(key_bytes) < 16:  # 16 bytes = 128 bits
+            raise ValueError(
+                "Secret key must be at least 16 characters (128 bits) long."
+            )
+        return hashlib.sha256(key_bytes).digest()
+
+    def encrypt_message(self):
+        """Reads plaintext, encrypts it with AES-GCM, and displays ciphertext in its own box."""
+        try:
+            key = self.derive_key(self.key_entry.get())
+            plaintext = self.plaintext_box.get("1.0", tk.END).strip()
+
+            if not plaintext:
+                messagebox.showwarning(
+                    "Input Error", "Please enter a plaintext message to encrypt."
+                )
+                return
+
+            # Generate a random 12-byte nonce
+            nonce = get_random_bytes(12)
+            cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
+
+            # Encrypt plaintext and generate authentication tag
+            ciphertext, tag = cipher.encrypt_and_digest(
+                plaintext.encode("utf-8")
+            )
+
+            # Bundle nonce + tag + ciphertext and encode to Base64
+            payload = nonce + tag + ciphertext
+            encoded_ciphertext = base64.b64encode(payload).decode("utf-8")
+
+            # Display exclusively in the Ciphertext box
+            self.ciphertext_box.delete("1.0", tk.END)
+            self.ciphertext_box.insert(tk.END, encoded_ciphertext)
+
+        except ValueError as e:
+            messagebox.showerror("Key Error", str(e))
+        except Exception as e:
+            messagebox.showerror("Encryption Error", f"An error occurred: {e}")
+
+    def decrypt_message(self):
+        """Reads ciphertext, decrypts it with AES-GCM, and displays the result separately."""
+        try:
+            key = self.derive_key(self.key_entry.get())
+            encoded_ciphertext = self.ciphertext_box.get("1.0", tk.END).strip()
+
+            if not encoded_ciphertext:
+                messagebox.showwarning(
+                    "Input Error", "No ciphertext found to decrypt."
+                )
+                return
+
+            # Decode Base64 back to raw bytes and split components
+            raw_data = base64.b64decode(encoded_ciphertext)
+            nonce = raw_data[:12]
+            tag = raw_data[12:28]
+            ciphertext = raw_data[28:]
+
+            # Initialize cipher, verify authenticity, and decrypt
+            cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
+            decrypted_bytes = cipher.decrypt_and_verify(ciphertext, tag)
+
+            # Display exclusively in the Decrypted Output box
+            self.decrypted_box.delete("1.0", tk.END)
+            self.decrypted_box.insert(tk.END, decrypted_bytes.decode("utf-8"))
+
+        except ValueError:
+            messagebox.showerror(
+                "Decryption Failed",
+                "Invalid secret key, tampered ciphertext, or key is under 128 bits.",
+            )
+        except Exception as e:
+            messagebox.showerror("Decryption Error", f"An error occurred: {e}")
+
+    def clear_fields(self):
+        """Clears all three message boxes."""
+        self.plaintext_box.delete("1.0", tk.END)
+        self.ciphertext_box.delete("1.0", tk.END)
+        self.decrypted_box.delete("1.0", tk.END)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = AESCipherApp(root)
+    root.mainloop()
